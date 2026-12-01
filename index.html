@@ -514,7 +514,7 @@
                                     <th>العدد</th>
                                     <th>الشراء</th>
                                     <th>البيع</th>
-                                    <th>الفايدة</th>
+                                    <th class="hide-profit-section privacy-hide">الفايدة</th>
                                 </tr>
                             </thead>
                             <tbody></tbody>
@@ -824,6 +824,17 @@
             return parseFloat(n.toFixed(2)).toString();
         }
 
+        // إذا بعت أقل من الشراء: التكلفة تتحسب بسعر البيع (بدون خسارة) لهذا البون فقط
+        function bonCost(bon) {
+            if (typeof bon.totalCost === 'number') return bon.totalCost;
+            return (bon.items || []).reduce((a, it) => a + (it.buyPrice || 0) * (it.qty || 0), 0);
+        }
+
+        function effBuy(buy, price) {
+            buy = buy || 0;
+            return (price < buy) ? price : buy;
+        }
+
         function buildSalesSummaryTable(salesArray) {
             let activeBundles = getSafeJSON('bundles', []);
             let summary = {};
@@ -859,7 +870,7 @@
                     <td style="color:#fff;">${s.qty}</td>
                     <td style="color:#fff;">${fmtNum(s.totalCost)} د.ج</td>
                     <td style="color:#fff;">${fmtNum(s.totalSell)} د.ج</td>
-                    <td class="z-report-profit">${fmtNum(profit)} د.ج</td>
+                    <td class="z-report-profit hide-profit-section privacy-hide">${fmtNum(profit)} د.ج</td>
                 </tr>`;
             });
 
@@ -1648,10 +1659,11 @@
             if (isNaN(price)) price = products[name].sell;
 
             let existingIndex = cart.findIndex(item => item.name === name);
-            let buyPrice = products[name].buy;
+            let buyPrice = effBuy(products[name].buy, price);
             if (existingIndex > -1) {
                 cart[existingIndex].qty += qty;
                 cart[existingIndex].price = price;
+                cart[existingIndex].buyPrice = buyPrice;
                 cart[existingIndex].total = cart[existingIndex].qty * price;
                 cart[existingIndex].totalCost = cart[existingIndex].qty * buyPrice;
                 cart[existingIndex].profit = cart[existingIndex].total - cart[existingIndex].totalCost;
@@ -1779,6 +1791,7 @@
                             <span>${bon.quick ? '⚡ ' : ''}بون #${bon.id} [${bon.time}]</span>
                             <div style="display:flex; gap:6px; align-items:center;">
                                 <span class="privacy-hide" style="color:var(--accent-green);">${fmtNum(bon.total)} د.ج</span>
+                                <span class="privacy-show" style="color:#eab308;">${fmtNum(bonCost(bon))} د.ج</span>
                                 <button class="btn-sm btn-delete" style="padding:2px 6px;" onclick="deleteTodayBon(${i})">🗑️</button>
                             </div>
                         </div>
@@ -1887,6 +1900,7 @@
                             <div style="display:flex; justify-content:space-between; align-items:center;">
                                 <span style="font-weight:bold; color:var(--accent-blue);">${bon.quick ? '⚡ ' : ''}بون #${bon.id} [${bon.time}]</span>
                                 <span class="privacy-hide" style="color:var(--accent-green); font-weight:bold;">${fmtNum(bon.total)} د.ج</span>
+                                <span class="privacy-show" style="color:#eab308; font-weight:bold;">${fmtNum(bonCost(bon))} د.ج</span>
                             </div>
                             <div class="privacy-hide" style="font-size:11px; color:#aaa; margin-top:2px;">${itemsDetail}</div>
                             <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
@@ -1927,7 +1941,7 @@
                                     <th>العدد</th>
                                     <th>الشراء</th>
                                     <th>البيع</th>
-                                    <th>الفايدة</th>
+                                    <th class="hide-profit-section privacy-hide">الفايدة</th>
                                 </tr>
                             </thead>
                             <tbody>${html}</tbody>
@@ -2004,7 +2018,7 @@
             let priceInput = document.getElementById('debtPrice').value;
             if (!pName || !products[pName] || isNaN(qty) || qty <= 0) return alert('بيانات ناقصة');
             let price = parseFloat(priceInput) || products[pName].sell;
-            let buyPrice = products[pName].buy || 0;
+            let buyPrice = effBuy(products[pName].buy || 0, price);
             debtCart.push({ name: pName, qty, price, buyPrice, total: qty * price, totalBuy: qty * buyPrice });
             document.getElementById('debtProductSearch').value = '';
             document.getElementById('debtQty').value = '1';
@@ -2232,7 +2246,7 @@
             let priceInput = document.getElementById('quickPrice').value;
             if (!name || !products[name] || isNaN(qty) || qty <= 0) return alert('خطأ بالبيانات');
             let price = parseFloat(priceInput) || products[name].sell;
-            let buyPrice = products[name].buy;
+            let buyPrice = effBuy(products[name].buy, price);
             quickCart.push({ name, qty, price, buyPrice, totalCost: qty * buyPrice, total: qty * price, profit: (qty * price) - (qty * buyPrice) });
             document.getElementById('quickProductSearch').value = '';
             document.getElementById('quickQty').value = '1';
@@ -2311,7 +2325,7 @@
             let priceInput = document.getElementById('editPrice').value;
             if (!name || !products[name] || isNaN(qty) || qty <= 0) return alert('بيانات غير صالحة');
             let price = parseFloat(priceInput) || products[name].sell;
-            let buyPrice = products[name].buy;
+            let buyPrice = effBuy(products[name].buy, price);
             editCart.push({ name, qty, price, buyPrice, totalCost: qty * buyPrice, total: qty * price, profit: (qty * price) - (qty * buyPrice) });
             document.getElementById('editProductSearch').value = '';
             document.getElementById('editQty').value = '1';
