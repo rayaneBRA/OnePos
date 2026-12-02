@@ -446,6 +446,7 @@
         <div class="tab-btn" onclick="switchTab('stockTab', this)">📦 الستوك</div>
         <div class="tab-btn" onclick="switchTab('historyTab', this)">📜 المبيعات</div>
         <div class="tab-btn" onclick="switchTab('debtTab', this)">📝 الديون</div>
+        <div class="tab-btn" onclick="switchTab('depotTab', this)" style="border-color: var(--accent-orange);">🏭 Depot</div>
         <div class="tab-btn" onclick="switchTab('toolsTab', this)" style="border-color: var(--accent-purple);">🛠️ أخرى</div>
     </div>
 
@@ -631,6 +632,53 @@
                 <hr style="border-color: var(--border-color); margin: 10px 0;">
                 <div class="stat-box privacy-hide"><span>إجمالي الديون:</span><span id="debtTotalSell">0 د.ج</span></div>
                 <div class="stat-box profit privacy-hide hide-profit-section"><span>إجمالي الفايدة المعلقة:</span><span id="debtTotalProfit">0 د.ج</span></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="depotTab" class="tab-content">
+        <div class="grid-container">
+            <div class="card">
+                <h3 style="display:flex; justify-content:space-between; align-items:center;">
+                    <span id="depotFormTitle">🏭 بون المخزن (Depot)</span>
+                    <button id="depotCancelEditBtn" class="btn-sm" style="display:none; background:#4b5563; color:#fff; border:none; width:auto;" onclick="depotCancelEdit()">✖ إلغاء التعديل</button>
+                </h3>
+
+                <input type="text" id="depotCustomer" placeholder="👤 اسم العميل" autocomplete="off">
+
+                <div class="search-box-wrapper">
+                    <input type="text" id="depotSearch" placeholder="🔍 ابحث عن سلعة أو اكتب اسمها..." autocomplete="off" oninput="depotFilter(this.value)" onkeydown="if(event.key==='Enter'){document.getElementById('depotSuggestions').style.display='none';document.getElementById('depotQty').focus();}">
+                    <div id="depotSuggestions" class="custom-suggestions"></div>
+                </div>
+
+                <div style="display:flex; gap:5px; margin-top:4px;">
+                    <input type="number" id="depotQty" value="1" placeholder="الكمية" inputmode="decimal" onkeydown="if(event.key==='Enter')document.getElementById('depotPrice').focus();">
+                    <input type="number" id="depotPrice" placeholder="سعر الوحدة" inputmode="decimal" onkeydown="if(event.key==='Enter')depotAddItem();">
+                </div>
+                <button class="action-btn" style="background:var(--accent-orange); color:#000;" onclick="depotAddItem()">+ إضافة للبون</button>
+
+                <div style="overflow-x:auto;">
+                    <table id="depotCartTable">
+                        <thead>
+                            <tr><th>#</th><th>السلعة</th><th>الكمية</th><th>السعر</th><th>المجموع</th><th>إجراء</th></tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+
+                <div class="stat-box"><span>إجمالي البون:</span><span id="depotGrandTotal">0 د.ج</span></div>
+
+                <button id="depotSaveBtn" class="action-btn" style="background:var(--accent-green); color:#000; margin-top:10px;" onclick="depotSaveBon()">💾 حفظ البون</button>
+                <div style="font-size:11px; opacity:.7; margin-top:6px;">ℹ️ هذا القسم للأسماء والتسجيل فقط — ما يمس الستوك ولا الأسعار ولا المبيعات.</div>
+            </div>
+
+            <div class="card">
+                <h3 style="display:flex; justify-content:space-between; align-items:center;">
+                    <span>📋 سجل بونات Depot</span>
+                    <span id="depotHistSummary" style="font-size:11px; color:#aaa;"></span>
+                </h3>
+                <input type="text" id="depotHistSearch" placeholder="🔍 ابحث باسم العميل أو السلعة..." autocomplete="off" oninput="depotRenderHistory()">
+                <div id="depotHistoryList" style="max-height:520px; overflow-y:auto;"></div>
             </div>
         </div>
     </div>
@@ -1102,6 +1150,7 @@
 
             if (tabId === 'historyTab') loadHistoryDaysList();
             if (tabId === 'debtTab') renderDebts();
+            if (tabId === 'depotTab') { depotRenderCart(); depotRenderHistory(); }
             if (tabId === 'checkListTab') renderCheckListUI();
             if (tabId === 'toolsTab') {
                 renderSupplyBonsList();
@@ -2430,6 +2479,234 @@
             let a = document.createElement('a');
             a.href = url; a.download = `Sales_${today}.csv`; a.click();
         }
+
+
+        // ================= DEPOT (مستقل تماماً: ما يمس الستوك ولا الأسعار ولا المبيعات) =================
+        let depotBons = getSafeJSON('depot_bons', []);
+        if (!Array.isArray(depotBons)) depotBons = [];
+        let depotCart = [];
+        let depotEditingId = null;
+
+        function depotEsc(v) {
+            return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+        function depotRound(n) { return Math.round((n || 0) * 100) / 100; }
+        function depotPersist() {
+            try { localStorage.setItem('depot_bons', JSON.stringify(depotBons)); }
+            catch (e) { alert('تعذر الحفظ (مساحة التخزين ممتلئة؟)'); }
+        }
+
+        function depotFilter(query) {
+            let box = document.getElementById('depotSuggestions');
+            box.innerHTML = '';
+            let q = (query || '').trim();
+            if (!q) { box.style.display = 'none'; return; }
+
+            let matches = Object.keys(products).filter(n => n.toLowerCase().includes(q.toLowerCase())).slice(0, 30);
+            matches.forEach(name => {
+                let p = products[name] || {};
+                let div = document.createElement('div');
+                div.className = 'suggestion-item';
+                div.innerHTML = `<span><b>${depotEsc(name)}</b></span> <span style="color:var(--accent-green);">${p.sell != null ? depotEsc(p.sell) + ' د.ج' : ''}</span>`;
+                div.onclick = function () {
+                    document.getElementById('depotSearch').value = name;
+                    if (p.sell != null) document.getElementById('depotPrice').value = p.sell;
+                    box.style.display = 'none';
+                    document.getElementById('depotQty').focus();
+                    document.getElementById('depotQty').select();
+                };
+                box.appendChild(div);
+            });
+
+            let free = document.createElement('div');
+            free.className = 'suggestion-item';
+            free.style.color = 'var(--accent-orange)';
+            free.innerHTML = `<span>➕ إضافة «<b>${depotEsc(q)}</b>» كسلعة حرة (غير موجودة بالستوك)</span>`;
+            free.onclick = function () {
+                box.style.display = 'none';
+                document.getElementById('depotQty').focus();
+                document.getElementById('depotQty').select();
+            };
+            box.appendChild(free);
+            box.style.display = 'block';
+        }
+
+        function depotAddItem() {
+            let name = document.getElementById('depotSearch').value.trim();
+            let qty = parseFloat(document.getElementById('depotQty').value);
+            let price = parseFloat(document.getElementById('depotPrice').value);
+            if (!name) return alert('اكتب اسم السلعة');
+            if (!(qty > 0)) return alert('اكتب كمية صحيحة');
+            if (!isFinite(price) || price < 0) price = 0;
+
+            depotCart.push({ name: name, qty: qty, price: price });
+            document.getElementById('depotSearch').value = '';
+            document.getElementById('depotQty').value = 1;
+            document.getElementById('depotPrice').value = '';
+            document.getElementById('depotSuggestions').style.display = 'none';
+            depotRenderCart();
+            document.getElementById('depotSearch').focus();
+        }
+
+        function depotUpdateItem(idx, field, value) {
+            let it = depotCart[idx];
+            if (!it) return;
+            let n = parseFloat(value);
+            if (field === 'qty') it.qty = (n > 0) ? n : it.qty;
+            else if (field === 'price') it.price = (isFinite(n) && n >= 0) ? n : 0;
+            depotRenderCart();
+        }
+
+        function depotRemoveItem(idx) {
+            depotCart.splice(idx, 1);
+            depotRenderCart();
+        }
+
+        function depotCartTotal(items) {
+            return depotRound(items.reduce((a, it) => a + (it.qty || 0) * (it.price || 0), 0));
+        }
+
+        function depotRenderCart() {
+            let tbody = document.querySelector('#depotCartTable tbody');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+            depotCart.forEach((it, i) => {
+                let tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${i + 1}</td>
+                    <td>${depotEsc(it.name)}</td>
+                    <td><input type="number" class="qty-input" value="${it.qty}" inputmode="decimal" onchange="depotUpdateItem(${i}, 'qty', this.value)"></td>
+                    <td><input type="number" class="qty-input" style="width:64px !important;" value="${it.price}" inputmode="decimal" onchange="depotUpdateItem(${i}, 'price', this.value)"></td>
+                    <td>${fmtNum(depotRound(it.qty * it.price))}</td>
+                    <td><button class="btn-sm btn-delete" onclick="depotRemoveItem(${i})">🗑️</button></td>`;
+                tbody.appendChild(tr);
+            });
+            document.getElementById('depotGrandTotal').innerText = fmtNum(depotCartTotal(depotCart)) + ' د.ج';
+        }
+
+        function depotResetForm() {
+            depotCart = [];
+            depotEditingId = null;
+            document.getElementById('depotCustomer').value = '';
+            document.getElementById('depotSearch').value = '';
+            document.getElementById('depotQty').value = 1;
+            document.getElementById('depotPrice').value = '';
+            document.getElementById('depotFormTitle').innerText = '🏭 بون المخزن (Depot)';
+            document.getElementById('depotSaveBtn').innerText = '💾 حفظ البون';
+            document.getElementById('depotCancelEditBtn').style.display = 'none';
+            depotRenderCart();
+        }
+
+        function depotCancelEdit() { depotResetForm(); }
+
+        function depotSaveBon() {
+            // لو كاتب سلعة ونسي يضغط إضافة، نضيفها تلقائياً
+            if (document.getElementById('depotSearch').value.trim() && parseFloat(document.getElementById('depotQty').value) > 0) {
+                depotAddItem();
+            }
+            if (depotCart.length === 0) return alert('ما فيه سلع في البون!');
+
+            let customer = document.getElementById('depotCustomer').value.trim() || 'بدون اسم';
+            let items = depotCart.map(it => ({ name: it.name, qty: it.qty, price: it.price }));
+            let total = depotCartTotal(items);
+
+            if (depotEditingId) {
+                let bon = depotBons.find(b => b.id === depotEditingId);
+                if (bon) { bon.customer = customer; bon.items = items; bon.total = total; bon.editedAt = Date.now(); }
+            } else {
+                depotBons.push({ id: Date.now(), ts: Date.now(), customer: customer, items: items, total: total });
+            }
+            depotPersist();
+            depotResetForm();
+            depotRenderHistory();
+        }
+
+        function depotEditBon(id) {
+            let bon = depotBons.find(b => b.id === id);
+            if (!bon) return;
+            depotEditingId = id;
+            depotCart = bon.items.map(it => ({ name: it.name, qty: it.qty, price: it.price }));
+            document.getElementById('depotCustomer').value = bon.customer === 'بدون اسم' ? '' : bon.customer;
+            document.getElementById('depotFormTitle').innerText = '✏️ تعديل بون Depot';
+            document.getElementById('depotSaveBtn').innerText = '💾 حفظ التعديل';
+            document.getElementById('depotCancelEditBtn').style.display = 'inline-flex';
+            depotRenderCart();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function depotDeleteBon(id) {
+            let bon = depotBons.find(b => b.id === id);
+            if (!bon) return;
+            if (!confirm(`حذف بون (${bon.customer}) نهائياً؟`)) return;
+            depotBons = depotBons.filter(b => b.id !== id);
+            if (depotEditingId === id) depotResetForm();
+            depotPersist();
+            depotRenderHistory();
+        }
+
+        function depotBonText(bon) {
+            let d = new Date(bon.ts).toLocaleString('ar-DZ');
+            let lines = [`🏭 Depot — ${bon.customer}`, d, ''];
+            bon.items.forEach((it, i) => {
+                lines.push(`${i + 1}. ${it.name} × ${fmtNum(it.qty)} @ ${fmtNum(it.price)} = ${fmtNum(depotRound(it.qty * it.price))}`);
+            });
+            lines.push('', `الإجمالي: ${fmtNum(bon.total)} د.ج`);
+            return lines.join('\n');
+        }
+
+        function depotCopyBon(id) {
+            let bon = depotBons.find(b => b.id === id);
+            if (!bon) return;
+            let text = depotBonText(bon);
+            let done = () => alert('تم نسخ البون ✅');
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(done).catch(() => depotCopyFallback(text, done));
+            } else depotCopyFallback(text, done);
+        }
+        function depotCopyFallback(text, cb) {
+            let ta = document.createElement('textarea');
+            ta.value = text; document.body.appendChild(ta); ta.select();
+            try { document.execCommand('copy'); cb(); } catch (e) { alert(text); }
+            document.body.removeChild(ta);
+        }
+
+        function depotRenderHistory() {
+            let list = document.getElementById('depotHistoryList');
+            if (!list) return;
+            let q = (document.getElementById('depotHistSearch').value || '').trim().toLowerCase();
+            let bons = depotBons.slice().sort((a, b) => b.ts - a.ts);
+            if (q) {
+                bons = bons.filter(b => (b.customer || '').toLowerCase().includes(q) || b.items.some(it => (it.name || '').toLowerCase().includes(q)));
+            }
+            let sum = depotRound(bons.reduce((a, b) => a + (b.total || 0), 0));
+            document.getElementById('depotHistSummary').innerText = `${bons.length} بون | ${fmtNum(sum)} د.ج`;
+
+            if (bons.length === 0) {
+                list.innerHTML = '<div style="text-align:center; opacity:.6; padding:14px; font-size:12px;">لا توجد بونات</div>';
+                return;
+            }
+            list.innerHTML = bons.map(b => {
+                let rows = b.items.map(it => `<tr><td style="text-align:right;">${depotEsc(it.name)}</td><td>${fmtNum(it.qty)}</td><td>${fmtNum(it.price)}</td><td>${fmtNum(depotRound(it.qty * it.price))}</td></tr>`).join('');
+                return `
+                <div style="border:1px solid var(--border-color); border-radius:10px; padding:8px; margin-top:8px; background:var(--input-bg);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                        <b style="color:var(--accent-orange);">👤 ${depotEsc(b.customer)}</b>
+                        <span style="font-size:10px; opacity:.7;">${depotEsc(new Date(b.ts).toLocaleString('ar-DZ'))}${b.editedAt ? ' ✏️' : ''}</span>
+                    </div>
+                    <table style="font-size:11px;">
+                        <thead><tr><th style="text-align:right;">السلعة</th><th>الكمية</th><th>السعر</th><th>المجموع</th></tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                    <div class="stat-box" style="margin:6px 0;"><span>الإجمالي:</span><span>${fmtNum(b.total)} د.ج</span></div>
+                    <div style="display:flex; gap:6px;">
+                        <button class="btn-sm btn-edit" style="flex:1;" onclick="depotEditBon(${b.id})">✏️ تعديل</button>
+                        <button class="btn-sm" style="flex:1;" onclick="depotCopyBon(${b.id})">📋 نسخ</button>
+                        <button class="btn-sm btn-delete" style="flex:1;" onclick="depotDeleteBon(${b.id})">🗑️ حذف</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+        // ================= END DEPOT =================
 
         updateProductViews();
         renderDailyReport();
