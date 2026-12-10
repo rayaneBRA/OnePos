@@ -3029,5 +3029,45 @@
         try { buildRow(); } catch (e) {}
     })();
     </script>
+
+    <!-- ===== إضافة 4: نسخة احتياطية تلقائية عند إغلاق اليومية (لا تعدّل أي كود قديم) ===== -->
+    <script id="auto-backup-on-close-addon">
+    (function () {
+        function hasLive() {
+            return getSafeSalesToday('sales_' + today).length > 0 ||
+                   getSafeStorageToday('bons_' + today).length > 0;
+        }
+
+        window.downloadBackupFile = function (suffix) {
+            let data = {};
+            for (let i = 0; i < localStorage.length; i++) {
+                let k = localStorage.key(i);
+                data[k] = localStorage.getItem(k);
+            }
+            let blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+            let url = URL.createObjectURL(blob);
+            let a = document.createElement('a');
+            a.href = url;
+            a.download = 'onepos_backup_' + today + (suffix || '') + '.json';
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 4000);
+        };
+
+        let _close = window.closeDay;
+        window.closeDay = function () {
+            let had = hasLive();
+            let r = _close.apply(this, arguments);
+            try {
+                // نسخة فقط إذا الإغلاق تم فعلاً (كان فيه بيانات حية، وصارت مؤرشفة)
+                if (had && !hasLive() && localStorage.getItem('zreport_' + today) !== null) {
+                    window.downloadBackupFile('_closed');
+                }
+            } catch (e) {}
+            return r;
+        };
+    })();
+    </script>
 </body>
 </html>
