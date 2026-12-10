@@ -2716,5 +2716,318 @@
         renderBoxLinksList();
         renderCheckListUI();
     </script>
+
+    <!-- ===== إضافة: إعادة فتح اليوم المغلق (لا تعدّل أي كود قديم) ===== -->
+    <script id="reopen-day-addon">
+    (function () {
+        function readArr(k) {
+            try { let v = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(v) ? v : []; }
+            catch (e) { return []; }
+        }
+
+        function hasArchive(d) {
+            return getSafeSalesToday('archived_sales_' + d).length > 0 ||
+                   getSafeStorageToday('archived_bons_' + d).length > 0;
+        }
+
+        window.reopenArchivedDay = function (dateStr) {
+            if (dateStr !== today) {
+                return alert('إعادة الفتح متاحة فقط ليوم اليوم (' + today + ').\nللأيام القديمة استعمل "+ إضافة بون منسي".');
+            }
+            let aS = getSafeSalesToday('archived_sales_' + dateStr);
+            let aB = getSafeStorageToday('archived_bons_' + dateStr);
+            if (!aS.length && !aB.length) return alert('لا توجد يومية مغلقة لهذا اليوم.');
+
+            let lS = getSafeSalesToday('sales_' + dateStr);
+            let lB = getSafeStorageToday('bons_' + dateStr);
+
+            if (!confirm('إعادة فتح يوم ' + dateStr + '؟\n\n' +
+                'بونات المغلق: ' + aB.length + '\n' +
+                'بونات الحالية: ' + lB.length + '\n\n' +
+                'سيتم دمجهم في نافذة الفواتير. الستوك ما يتغير.')) return;
+
+            let rpKey = 'archived_restorepoint_' + dateStr;
+            let oldLiveSales = localStorage.getItem('sales_' + dateStr);
+            let oldLiveBons = localStorage.getItem('bons_' + dateStr);
+            try {
+                // 1) نسخة أمان قبل أي تغيير
+                localStorage.setItem(rpKey, JSON.stringify({
+                    at: new Date().toISOString(),
+                    archived_sales: readArr('archived_sales_' + dateStr),
+                    archived_bons: readArr('archived_bons_' + dateStr),
+                    zreport: JSON.parse(localStorage.getItem('zreport_' + dateStr) || 'null'),
+                    live_sales: readArr('sales_' + dateStr),
+                    live_bons: readArr('bons_' + dateStr)
+                }));
+
+                // 2) الدمج
+                let mergedSales = aS.concat(lS);
+                let mergedBons = normalizeBons(aB.concat(lB));
+                localStorage.setItem('sales_' + dateStr, JSON.stringify(mergedSales));
+                setSafeStorageToday('bons_' + dateStr, mergedBons);
+
+                // 3) تأكد أن الكتابة نجحت قبل حذف الأرشيف
+                let chkS = getSafeSalesToday('sales_' + dateStr).length;
+                let chkB = getSafeStorageToday('bons_' + dateStr).length;
+                if (chkS !== mergedSales.length || chkB !== mergedBons.length) {
+                    throw new Error('verify failed');
+                }
+
+                // 4) حذف الأرشيف (يرجع يتكون عند إغلاق اليومية من جديد)
+                localStorage.removeItem('archived_sales_' + dateStr);
+                localStorage.removeItem('archived_bons_' + dateStr);
+                localStorage.removeItem('zreport_' + dateStr);
+            } catch (e) {
+                // رجوع للحالة الأصلية، ولا نحذف أي شيء من الأرشيف
+                try {
+                    if (oldLiveSales === null) localStorage.removeItem('sales_' + dateStr); else localStorage.setItem('sales_' + dateStr, oldLiveSales);
+                    if (oldLiveBons === null) localStorage.removeItem('bons_' + dateStr); else localStorage.setItem('bons_' + dateStr, oldLiveBons);
+                } catch (e2) {}
+                return alert('صار خطأ، ما تغير شيء. البيانات سالمة.');
+            }
+
+            renderDailyReport();
+            loadHistoryDaysList();
+            alert('تمت إعادة فتح اليوم. كمّل البيع، وعند المسا اضغط "إغلاق اليومية".');
+        };
+
+        // زر بجانب "إغلاق اليومية" يظهر فقط إذا فيه يوم مغلق لليوم
+        function refreshReopenBtn() {
+            let closeBtn = document.querySelector('button[onclick="closeDay()"]');
+            if (!closeBtn) return;
+            let btn = document.getElementById('reopenDayBtn');
+            if (!btn) {
+                btn = document.createElement('button');
+                btn.id = 'reopenDayBtn';
+                btn.className = closeBtn.className;
+                btn.style.cssText = 'background:#16a34a; color:#fff; margin-top:6px;';
+                btn.onclick = function () { reopenArchivedDay(today); };
+                closeBtn.parentNode.insertBefore(btn, closeBtn.nextSibling);
+            }
+            let n = getSafeStorageToday('archived_bons_' + today).length;
+            btn.innerText = '🔓 إعادة فتح اليوم المغلق (' + n + ' بون)';
+            btn.style.display = hasArchive(today) ? '' : 'none';
+        }
+
+        let _render = window.renderDailyReport;
+        window.renderDailyReport = function () {
+            let r = _render.apply(this, arguments);
+            try { refreshReopenBtn(); } catch (e) {}
+            return r;
+        };
+
+        // زر داخل تفاصيل اليوم في سجل الأيام
+        let _populate = window.populateHistoryDayContent;
+        window.populateHistoryDayContent = function (dateStr, containerEl) {
+            let r = _populate.apply(this, arguments);
+            try {
+                containerEl.insertAdjacentHTML('afterbegin',
+                    '<button class="btn-sm" style="background:#16a34a; color:#fff; border:none; padding:8px 12px; font-weight:bold; border-radius:8px; width:100%; margin-bottom:10px;" ' +
+                    'onclick="reopenArchivedDay(\'' + dateStr + '\')">🔓 إعادة فتح هذا اليوم في الفواتير</button>');
+            } catch (e) {}
+            return r;
+        };
+
+        try { refreshReopenBtn(); } catch (e) {}
+    })();
+    </script>
+
+    <!-- ===== إضافة 2: إرجاع الستوك عند حذف يوم + خيار خصم الستوك في البون المنسي (لا تعدّل أي كود قديم) ===== -->
+    <script id="stock-options-addon">
+    (function () {
+        // يمشي على عناصر البون بنفس ترتيب استدعاء الدالة الأصلية، ويتجاهل العناصر المعلّمة noStock
+        function withSkip(fnName, items, run) {
+            let orig = window[fnName], i = 0;
+            window[fnName] = function () {
+                let it = items[i++];
+                if (it && it.noStock) return;
+                return orig.apply(this, arguments);
+            };
+            try { return run(); } finally { window[fnName] = orig; }
+        }
+
+        function ctxItems(ctx) {
+            let today_ = ctx.source === 'today';
+            let key = today_ ? ('bons_' + ctx.dateStr) : ('archived_bons_' + ctx.dateStr);
+            let arr = today_ ? getSafeStorageToday(key) : normalizeBons(getSafeJSON(key, []));
+            let b = arr[ctx.index];
+            return b && Array.isArray(b.items) ? b.items : [];
+        }
+
+        // ---------- 1) خيار "خصم من الستوك" داخل نافذة البون ----------
+        function ensureRow() {
+            let row = document.getElementById('bonDeductRow');
+            if (row) return row;
+            let saveBtn = document.querySelector('#editBonModal button[onclick="saveEditedBon()"]');
+            if (!saveBtn) return null;
+            row = document.createElement('label');
+            row.id = 'bonDeductRow';
+            row.style.cssText = 'display:none; align-items:center; gap:8px; margin:10px 0; padding:8px; border:1px solid var(--border-color); border-radius:8px; font-weight:bold; cursor:pointer;';
+            row.innerHTML = '<input type="checkbox" id="bonDeductChk" checked style="width:auto; margin:0;"><span>📦 خصم هذي الكميات من الستوك</span>';
+            saveBtn.parentNode.insertBefore(row, saveBtn);
+            return row;
+        }
+
+        let _openAdd = window.openAddBonModalForDate;
+        window.openAddBonModalForDate = function () {
+            let r = _openAdd.apply(this, arguments);
+            try {
+                let row = ensureRow();
+                if (row) { row.style.display = 'flex'; document.getElementById('bonDeductChk').checked = true; }
+            } catch (e) {}
+            return r;
+        };
+
+        let _openEdit = window.openEditBonModal;
+        window.openEditBonModal = function () {
+            let r = _openEdit.apply(this, arguments);
+            try { let row = ensureRow(); if (row) row.style.display = 'none'; } catch (e) {}
+            return r;
+        };
+
+        let _save = window.saveEditedBon;
+        window.saveEditedBon = function () {
+            let ctx = editBonContext;
+            if (!ctx || !editCart.length) return _save.apply(this, arguments);
+
+            let oldItems = [];
+            if (ctx.isNew) {
+                let chk = document.getElementById('bonDeductChk');
+                if (chk && !chk.checked) editCart.forEach(function (it) { it.noStock = true; });
+            } else {
+                oldItems = ctxItems(ctx);
+            }
+            let cartItems = editCart.slice();
+            let self = this, args = arguments;
+            return withSkip('restoreStockSmart', oldItems, function () {
+                return withSkip('deductStockWithUnboxing', cartItems, function () {
+                    return _save.apply(self, args);
+                });
+            });
+        };
+
+        // حذف بون واحد: لا يرجّع ستوك لعناصر ما انخصمت أصلاً
+        let _delToday = window.deleteTodayBon;
+        window.deleteTodayBon = function (idx) {
+            let b = getSafeStorageToday('bons_' + today)[idx];
+            let self = this, args = arguments;
+            return withSkip('restoreStockSmart', b ? b.items : [], function () { return _delToday.apply(self, args); });
+        };
+
+        let _delArch = window.deleteArchivedBon;
+        window.deleteArchivedBon = function (dateStr, idx) {
+            let b = normalizeBons(getSafeJSON('archived_bons_' + dateStr, []))[idx];
+            let self = this, args = arguments;
+            return withSkip('restoreStockSmart', b ? b.items : [], function () { return _delArch.apply(self, args); });
+        };
+
+        // ---------- 2) حذف يوم كامل يرجّع الستوك ----------
+        window.deleteArchivedDay = function (dateStr) {
+            let bons = normalizeBons(getSafeJSON('archived_bons_' + dateStr, []));
+            // الحذف الأصلي يمسح كل مفتاح فيه التاريخ، فبونات اليوم الحية (إن وجدت) تنحذف معه
+            let liveBons = (dateStr === today) ? getSafeStorageToday('bons_' + dateStr) : [];
+            let items = [];
+            bons.concat(liveBons).forEach(function (b) { (b.items || []).forEach(function (it) { items.push(it); }); });
+            if (!bons.length && !liveBons.length) items = getSafeSalesToday('archived_sales_' + dateStr);
+
+            let restorable = items.filter(function (it) { return it && !it.noStock && products[it.name]; });
+            let totalQty = restorable.reduce(function (a, it) { return a + (it.qty || 0); }, 0);
+
+            let msg = 'حذف أرشيف (' + dateStr + ') بالكامل؟\n\nسيتم إرجاع ' + totalQty + ' قطعة (' + restorable.length + ' سلعة) للستوك.';
+            if (liveBons.length) msg += '\n(يشمل ' + liveBons.length + ' بون من اليوم الحالي غير المغلق)';
+            if (!confirm(msg)) return;
+
+            // 1) إرجاع الستوك (مع إمكانية التراجع إذا فشل الحفظ)
+            let snap = {};
+            try {
+                restorable.forEach(function (it) {
+                    if (!(it.name in snap)) snap[it.name] = products[it.name].stock;
+                    restoreStockSmart(it.name, it.qty);
+                });
+                localStorage.setItem('products', JSON.stringify(products));
+            } catch (e) {
+                Object.keys(snap).forEach(function (n) { if (products[n]) products[n].stock = snap[n]; });
+                return alert('صار خطأ، ما انحذف شيء والستوك سالم.');
+            }
+
+            // 2) نسخة طوارئ لآخر يوم محذوف (بدون التاريخ في اسم المفتاح حتى ما تنحذف معه)
+            try {
+                let saved = {};
+                for (let i = 0; i < localStorage.length; i++) {
+                    let k = localStorage.key(i);
+                    if (k && k.includes(dateStr)) saved[k] = localStorage.getItem(k);
+                }
+                localStorage.setItem('lastDeletedDay', JSON.stringify({ dateStr: dateStr, at: new Date().toISOString(), keys: saved }));
+            } catch (e) {}
+
+            // 3) الحذف (نفس منطق الدالة الأصلية)
+            for (let i = localStorage.length - 1; i >= 0; i--) {
+                let k = localStorage.key(i);
+                if (k && k.includes(dateStr)) localStorage.removeItem(k);
+            }
+            try { updateProductViews(); } catch (e) {}
+            if (dateStr === today) { try { renderDailyReport(); } catch (e) {} }
+            loadHistoryDaysList();
+        };
+    })();
+    </script>
+
+    <!-- ===== إضافة 3: إضافة يوم كامل للأرشيف (لا تعدّل أي كود قديم) ===== -->
+    <script id="add-archive-day-addon">
+    (function () {
+        window.addArchiveDay = function (dateStr) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) return alert('اختر تاريخ صحيح.');
+            if (dateStr === today) return alert('هذا تاريخ اليوم. استعمل نافذة الفواتير ("➕ بون جديد") مباشرة.');
+            if (dateStr > today) return alert('ما تقدر تضيف يوم في المستقبل.');
+
+            let exists = localStorage.getItem('archived_bons_' + dateStr) !== null ||
+                         localStorage.getItem('archived_sales_' + dateStr) !== null ||
+                         localStorage.getItem('zreport_' + dateStr) !== null;
+            if (exists) {
+                alert('هذا اليوم موجود بالأرشيف. راح أفتحه لك، وتقدر تضيف فيه بون من "+ إضافة بون منسي".');
+            } else {
+                try {
+                    localStorage.setItem('archived_sales_' + dateStr, '[]');
+                    localStorage.setItem('archived_bons_' + dateStr, '[]');
+                    localStorage.setItem('zreport_' + dateStr, JSON.stringify({
+                        date: dateStr, revenue: 0, cost: 0, profit: 0, totalBons: 0,
+                        closedAt: 'يوم مضاف يدوياً', salesItems: [], allBons: []
+                    }));
+                } catch (e) {
+                    localStorage.removeItem('archived_sales_' + dateStr);
+                    localStorage.removeItem('archived_bons_' + dateStr);
+                    localStorage.removeItem('zreport_' + dateStr);
+                    return alert('صار خطأ، ما انضاف شيء.');
+                }
+            }
+
+            loadHistoryDaysList();
+            let details = document.getElementById('history_details_' + dateStr);
+            if (details) {
+                document.querySelectorAll('[id^="history_details_"]').forEach(function (el) { el.style.display = 'none'; });
+                document.querySelectorAll('.accordion-arrow').forEach(function (el) { el.innerText = '▼'; });
+                details.style.display = 'block';
+                populateHistoryDayContent(dateStr, details);
+                let arrow = details.previousElementSibling && details.previousElementSibling.querySelector('.accordion-arrow');
+                if (arrow) arrow.innerText = '▲';
+                try { details.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
+            }
+        };
+
+        function buildRow() {
+            let container = document.getElementById('historyDaysContainer');
+            if (!container || document.getElementById('addArchiveDayRow')) return;
+            let row = document.createElement('div');
+            row.id = 'addArchiveDayRow';
+            row.style.cssText = 'display:flex; gap:6px; align-items:center; margin:10px 0 14px 0;';
+            row.innerHTML =
+                '<input type="date" id="addArchiveDayDate" max="' + today + '" style="flex:1; min-width:0; margin:0;">' +
+                '<button class="btn-sm" style="background:var(--accent-blue); color:#000; border:none; padding:10px 12px; font-weight:bold; border-radius:8px; white-space:nowrap;" ' +
+                'onclick="addArchiveDay(document.getElementById(\'addArchiveDayDate\').value)">➕ إضافة يوم للأرشيف</button>';
+            container.parentNode.insertBefore(row, container);
+        }
+        try { buildRow(); } catch (e) {}
+    })();
+    </script>
 </body>
 </html>
