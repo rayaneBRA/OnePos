@@ -830,6 +830,22 @@
                 <input type="text" id="depotHistSearch" placeholder="🔍 ابحث باسم العميل أو السلعة..." autocomplete="off" oninput="depotRenderHistory()">
                 <div id="depotHistoryList" style="max-height:520px; overflow-y:auto;"></div>
             </div>
+
+            <div class="card">
+                <h3 style="color: var(--accent-orange);">💲 أسعار Depot</h3>
+                <p style="font-size: 11.5px; color: #aaa; margin-bottom: 8px;">اكتب سعر الـ Depot لكل سلعة (أسماء وأسعار فقط، بلا كميات). يتحفظ تلقائياً وتقدر تعدله أي وقت.</p>
+                <input type="text" id="depotPriceSearch" placeholder="🔍 ابحث عن سلعة..." autocomplete="off" oninput="depotPricesRender()">
+                <div id="depotPriceCount" style="font-size:11px; color:#aaa; margin:6px 0;"></div>
+                <div id="depotPriceList"></div>
+            </div>
+
+            <div class="card">
+                <h3 style="color: var(--accent-orange);">⚖️ مقارنة يوم: التكلفة / المبيعات / Depot</h3>
+                <label for="depotCmpDate" style="font-size:12px; font-weight:bold; color:var(--accent-orange);">📅 اختر اليوم</label>
+                <input type="date" id="depotCmpDate" onchange="depotCompareCalc()">
+                <button class="action-btn" style="background: var(--accent-orange); color:#000;" onclick="depotCompareCalc()">🔍 احسب</button>
+                <div id="depotCmpResult" style="margin-top:10px;"></div>
+            </div>
         </div>
     </div>
 
@@ -1146,7 +1162,7 @@
 
             if (tabId === 'historyTab') loadHistoryDaysList();
             if (tabId === 'debtTab') renderDebts();
-            if (tabId === 'toolsTab') { depotRenderCart(); depotRenderHistory(); }
+            if (tabId === 'toolsTab') { depotRenderCart(); depotRenderHistory(); depotPricesRender(); depotCompareCalc(); }
             if (tabId === 'checkListTab') renderCheckListUI();
             if (tabId === 'toolsTab') {
                 renderSupplyBonsList();
@@ -2753,10 +2769,90 @@
                 </div>`;
             }).join('');
         }
+
+        // ===== أسعار Depot + مقارنة يوم (مستقلة: ما تمس الستوك ولا المبيعات) =====
+        function depotPricesGet() {
+            let v = getSafeJSON('depot_prices', {});
+            return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+        }
+        function depotPricesRender() {
+            let box = document.getElementById('depotPriceList');
+            if (!box) return;
+            let prices = depotPricesGet();
+            let q = (document.getElementById('depotPriceSearch').value || '').trim().toLowerCase();
+            let all = Object.keys(products || {}).sort((a, b) => a.localeCompare(b));
+            let priced = all.filter(n => prices[n] !== undefined && prices[n] !== '' && !isNaN(parseFloat(prices[n]))).length;
+            document.getElementById('depotPriceCount').innerText = `${priced} / ${all.length} سلعة مسعّرة`;
+            let names = q ? all.filter(n => n.toLowerCase().includes(q)) : all;
+            if (names.length === 0) {
+                box.innerHTML = '<div style="text-align:center; opacity:.6; padding:14px; font-size:12px;">لا توجد سلع</div>';
+                return;
+            }
+            box.innerHTML = names.map(n => {
+                let val = (prices[n] !== undefined && prices[n] !== '') ? prices[n] : '';
+                return `<div style="display:flex; gap:6px; align-items:center; margin-top:6px;">
+                    <span style="flex:1; font-weight:bold; font-size:13px;">${depotEsc(n)}</span>
+                    <input type="number" inputmode="decimal" style="width:110px; margin:0;" placeholder="سعر Depot" value="${depotEsc(val)}" data-name="${depotEsc(n)}" onchange="depotPriceSave(this)">
+                </div>`;
+            }).join('');
+        }
+        function depotPriceSave(el) {
+            let name = el.getAttribute('data-name');
+            let prices = depotPricesGet();
+            let v = parseFloat(el.value);
+            if (isNaN(v)) delete prices[name]; else prices[name] = v;
+            try { localStorage.setItem('depot_prices', JSON.stringify(prices)); }
+            catch (e) { alert('تعذر الحفظ (مساحة التخزين ممتلئة؟)'); }
+            let all = Object.keys(products || {});
+            let priced = all.filter(n => prices[n] !== undefined && !isNaN(parseFloat(prices[n]))).length;
+            document.getElementById('depotPriceCount').innerText = `${priced} / ${all.length} سلعة مسعّرة`;
+        }
+        function depotDaySales(d) {
+            let list = getSafeSalesToday('archived_sales_' + d);
+            if (d === today) list = list.concat(getSafeSalesToday('sales_' + d));
+            return list;
+        }
+        function depotCompareCalc() {
+            let out = document.getElementById('depotCmpResult');
+            let dEl = document.getElementById('depotCmpDate');
+            if (!out || !dEl) return;
+            if (!dEl.value) dEl.value = today;
+            let d = dEl.value;
+            let sales = depotDaySales(d);
+            if (sales.length === 0) {
+                out.innerHTML = `<div style="text-align:center; opacity:.7; padding:10px; font-size:12px;">لا توجد مبيعات في يوم ${d}</div>`;
+                return;
+            }
+            let prices = depotPricesGet();
+            let rev = 0, cost = 0, dep = 0;
+            let missing = {};
+            sales.forEach(it => {
+                let qty = it.qty || 0;
+                rev += (it.total || 0);
+                cost += (it.buyPrice || 0) * qty;
+                let dp = parseFloat(prices[it.name]);
+                if (isNaN(dp)) missing[it.name] = true; else dep += dp * qty;
+            });
+            let miss = Object.keys(missing);
+            let row = (label, val, extra, color) => `<div class="stat-box ${extra || ''}"><span>${label}</span><span${color ? ` style="color:${color};"` : ''}>${fmtNum(depotRound(val))} د.ج</span></div>`;
+            let html = `<div style="font-size:12px; color:#aaa; margin-bottom:4px;">📅 ${d}</div>`;
+            html += row('إجمالي التكلفة (الشراء):', cost, 'hide-profit-section');
+            html += row('إجمالي المبيعات:', rev, 'privacy-hide');
+            html += row('إجمالي سعر Depot:', dep, 'hide-profit-section', 'var(--accent-orange)');
+            html += '<hr style="border-color: var(--border-color); margin: 8px 0;">';
+            html += row('الفرق: المبيعات − التكلفة (فايدتي):', rev - cost, 'profit privacy-hide hide-profit-section');
+            html += row('الفرق: Depot − التكلفة:', dep - cost, 'hide-profit-section');
+            html += row('الفرق: المبيعات − Depot:', rev - dep, 'privacy-hide hide-profit-section');
+            if (miss.length) {
+                html += `<div style="margin-top:8px; padding:8px; border:1px dashed #eab308; border-radius:8px; font-size:11.5px; color:#eab308;">⚠️ ${miss.length} سلعة ما عندهاش سعر Depot (ما دخلتش في حساب Depot): ${miss.map(depotEsc).join('، ')}</div>`;
+            }
+            out.innerHTML = html;
+        }
         // ================= END DEPOT =================
 
         depotRenderCart();
         depotRenderHistory();
+        depotPricesRender();
         updateProductViews();
         renderDailyReport();
         renderDebts();
