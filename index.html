@@ -344,7 +344,54 @@
         <div class="header-controls">
             <button class="btn-sm" id="privacyToggleBtn" style="background:#374151; color:#fff; border:none;" onclick="togglePrivacyMode()" title="إخفاء/إظهار الأسعار">🙈</button>
             <button class="btn-sm" id="profitToggleBtn" style="background:#4b5563; color:#fff; border:none;" onclick="toggleProfitMode()" title="إخفاء/إظهار الفايدة">🔒</button>
+            <button class="btn-sm" id="lowStockBtn" style="background:#b45309; color:#fff; border:none;" onclick="toggleLowStockModal()" title="سلع قاربت تخلص">📉</button>
+            <button class="btn-sm" id="nbBtn0" style="background:#0e7490; color:#fff; border:none; padding:5px 6px;" onclick="nbOpen(0)" title="حساب جار 1">👤1</button>
+            <button class="btn-sm" id="nbBtn1" style="background:#6d28d9; color:#fff; border:none; padding:5px 6px;" onclick="nbOpen(1)" title="حساب جار 2">👤2</button>
             <button class="btn-sm" style="background:var(--input-bg); color:#fff; border:1px solid var(--border-color);" onclick="toggleSettingsModal()" title="الإعدادات">⚙️</button>
+        </div>
+    </div>
+
+    <div id="nbModal" class="modal-overlay" onclick="if(event.target.id==='nbModal') nbClose()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <span>👤 حساب الجار</span>
+                <button class="btn-sm" style="width: auto; padding: 2px 8px;" onclick="nbClose()">✕</button>
+            </div>
+            <input type="text" id="nbName" placeholder="اسم الجار" autocomplete="off" onchange="nbSaveName(this.value)">
+
+            <div class="search-box-wrapper" style="margin-top:6px;">
+                <input type="text" id="nbProductSearch" placeholder="🔍 ابحث عن سلعة..." autocomplete="off" oninput="filterProducts('nb', this.value)">
+                <div id="nbSuggestions" class="custom-suggestions"></div>
+            </div>
+            <div style="display:flex; gap:5px; margin-top:4px;">
+                <input type="number" id="nbQty" value="1" placeholder="الكمية">
+                <input type="number" id="nbPrice" placeholder="السعر">
+            </div>
+            <button class="action-btn" onclick="nbAdd()">+ إضافة للحساب</button>
+
+            <div style="overflow-x:auto;">
+                <table>
+                    <thead><tr><th>السلعة</th><th>العدد</th><th class="privacy-hide">السعر</th><th class="privacy-hide">المجموع</th><th></th></tr></thead>
+                    <tbody id="nbBody"></tbody>
+                </table>
+            </div>
+            <div class="stat-box privacy-hide"><span>إجمالي الحساب:</span><span id="nbTotal">0 د.ج</span></div>
+            <button class="action-btn" style="background:var(--accent-green); color:#000; margin-top:8px;" onclick="nbDone()">✔ تم (نقل لليومية)</button>
+            <button class="action-btn" style="background:#ef4444; color:#fff; margin-top:6px;" onclick="nbClear()">🗑️ مسح الحساب</button>
+        </div>
+    </div>
+
+    <div id="lowStockModal" class="modal-overlay" onclick="if(event.target.id==='lowStockModal') toggleLowStockModal()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <span>📉 سلع أقل من 15 في الستوك</span>
+                <button class="btn-sm" style="width: auto; padding: 2px 8px;" onclick="toggleLowStockModal()">✕</button>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+                <div id="lowStockSummary" style="font-size:12px; color:#aaa;"></div>
+                <button class="btn-sm" id="lowStockResetBtn" style="width:auto; padding:4px 10px; background:#2563eb; color:#fff; border:none; white-space:nowrap;" onclick="lowStockReset()">🔄 إظهار الكل</button>
+            </div>
+            <div id="lowStockList"></div>
         </div>
     </div>
 
@@ -525,7 +572,6 @@
                 <div class="stat-box hide-profit-section"><span>التكلفة:</span><span id="dailyCost">0 د.ج</span></div>
                 <div class="stat-box profit privacy-hide hide-profit-section"><span>صافي الربح:</span><span id="dailyProfit">0 د.ج</span></div>
                 
-                <button class="action-btn" style="background: #2563eb;" onclick="exportToCSV()">📥 تصدير تقرير اليوم (CSV)</button>
                 <button class="action-btn" style="background: #eab308; color: #000; margin-top: 6px;" onclick="closeDay()">🔒 إغلاق اليومية وإنهاء اليوم</button>
             </div>
         </div>
@@ -843,7 +889,10 @@
                 <h3 style="color: var(--accent-orange);">⚖️ مقارنة يوم: التكلفة / المبيعات / Depot</h3>
                 <label for="depotCmpDate" style="font-size:12px; font-weight:bold; color:var(--accent-orange);">📅 اختر اليوم</label>
                 <input type="date" id="depotCmpDate" onchange="depotCompareCalc()">
-                <button class="action-btn" style="background: var(--accent-orange); color:#000;" onclick="depotCompareCalc()">🔍 احسب</button>
+                <div style="display:flex; gap:8px;">
+                    <button class="action-btn" style="background: var(--accent-orange); color:#000; flex:2;" onclick="depotCompareCalc()">🔍 احسب</button>
+                    <button class="action-btn" style="background: #ef4444; color:#fff; flex:1;" onclick="depotCompareReset()">🗑️ مسح</button>
+                </div>
                 <div id="depotCmpResult" style="margin-top:10px;"></div>
             </div>
         </div>
@@ -1119,6 +1168,60 @@
             modal.style.display = modal.style.display === 'flex' ? 'none' : 'flex';
         }
 
+        const LOW_STOCK_LIMIT = 15;
+        function toggleLowStockModal() {
+            let modal = document.getElementById('lowStockModal');
+            let open = modal.style.display === 'flex';
+            if (!open) renderLowStock();
+            modal.style.display = open ? 'none' : 'flex';
+        }
+        function lowStockHiddenGet() {
+            let v = getSafeJSON('low_stock_hidden', []);
+            return Array.isArray(v) ? v : [];
+        }
+        function lowStockHide(btn) {
+            let name = btn.getAttribute('data-name');
+            let hidden = lowStockHiddenGet();
+            if (!hidden.includes(name)) hidden.push(name);
+            localStorage.setItem('low_stock_hidden', JSON.stringify(hidden));
+            renderLowStock();
+        }
+        function lowStockReset() {
+            localStorage.removeItem('low_stock_hidden');
+            renderLowStock();
+        }
+        function renderLowStock() {
+            let list = document.getElementById('lowStockList');
+            let hidden = lowStockHiddenGet();
+            let allLow = Object.keys(products || {})
+                .map(n => ({ name: n, p: products[n] }))
+                .filter(x => (parseFloat(x.p.stock) || 0) < LOW_STOCK_LIMIT);
+            let hiddenCount = allLow.filter(x => hidden.includes(x.name)).length;
+            document.getElementById('lowStockResetBtn').innerText = hiddenCount ? `🔄 إظهار الكل (${hiddenCount} مخفية)` : '🔄 إظهار الكل';
+            let low = allLow
+                .filter(x => !hidden.includes(x.name))
+                .sort((a, b) => (parseFloat(a.p.stock) || 0) - (parseFloat(b.p.stock) || 0) || a.name.localeCompare(b.name));
+            document.getElementById('lowStockSummary').innerText = low.length ? `${low.length} سلعة محتاجة تتجاب` : '';
+            if (low.length === 0) {
+                list.innerHTML = `<div style="text-align:center; opacity:.7; padding:16px; font-size:13px;">${hiddenCount ? '✅ ما بقاش شي ظاهر (فيه ' + hiddenCount + ' مخفية)' : '✅ كل السلع فوق 15 في الستوك'}</div>`;
+                return;
+            }
+            list.innerHTML = low.map(x => {
+                let st = parseFloat(x.p.stock) || 0;
+                let color = st <= 0 ? '#ef4444' : '#eab308';
+                let parent = (x.p.parentName && products[x.p.parentName]) ? products[x.p.parentName] : null;
+                let note = (parent && (parseFloat(parent.stock) || 0) > 0)
+                    ? `<div style="font-size:10px; opacity:.7;">📦 ${String(x.p.parentName).replace(/</g, '&lt;')}: ${parent.stock}</div>` : '';
+                return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 4px; border-bottom:1px solid var(--border-color);">
+                    <div><b style="font-size:13px;">${String(x.name).replace(/</g, '&lt;')}</b>${note}</div>
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <span style="font-weight:bold; color:${color}; font-size:15px;">${st}</span>
+                        <button class="btn-sm" style="width:auto; padding:2px 8px; background:#374151; color:#fff; border:none;" data-name="${depotEsc(x.name)}" onclick="lowStockHide(this)" title="إخفاء">✕</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
         function closeSettingsOutside(e) {
             if (e.target.id === 'settingsModal') toggleSettingsModal();
         }
@@ -1212,6 +1315,8 @@
                         document.getElementById('supplyBuyPrice').value = p.buy;
                     } else if (type === 'debt') {
                         document.getElementById('debtPrice').value = p.sell;
+                    } else if (type === 'nb') {
+                        document.getElementById('nbPrice').value = nbPriceFor(name);
                     } else if (type === 'quick') {
                         document.getElementById('quickPrice').value = p.sell;
                     } else if (type === 'edit') {
@@ -1797,6 +1902,7 @@
             localStorage.setItem('products', JSON.stringify(products));
             localStorage.setItem('sales_' + today, JSON.stringify(salesHistory));
             setSafeStorageToday('bons_' + today, bonsHistory);
+            if (typeof nbAfterCheckout === 'function') nbAfterCheckout();
             cart = [];
             updateCartUI();
             updateProductViews();
@@ -1888,7 +1994,8 @@
                 }
                 renderDailyReport();
                 loadHistoryDaysList();
-                alert('تم إغلاق اليومية بنجاح!');
+                exportAppData();
+                alert('تم إغلاق اليومية بنجاح! تم تحميل نسخة Backup (JSON).');
             }
         }
 
@@ -2812,6 +2919,12 @@
             if (d === today) list = list.concat(getSafeSalesToday('sales_' + d));
             return list;
         }
+        function depotCompareReset() {
+            let dEl = document.getElementById('depotCmpDate');
+            let out = document.getElementById('depotCmpResult');
+            if (dEl) dEl.value = today;
+            if (out) out.innerHTML = '';
+        }
         function depotCompareCalc() {
             let out = document.getElementById('depotCmpResult');
             let dEl = document.getElementById('depotCmpDate');
@@ -2841,18 +2954,166 @@
             html += row('إجمالي سعر Depot:', dep, 'hide-profit-section', 'var(--accent-orange)');
             html += '<hr style="border-color: var(--border-color); margin: 8px 0;">';
             html += row('الفرق: المبيعات − التكلفة (فايدتي):', rev - cost, 'profit privacy-hide hide-profit-section');
-            html += row('الفرق: Depot − التكلفة:', dep - cost, 'hide-profit-section');
+            html += row('الفرق: التكلفة − Depot:', cost - dep, 'hide-profit-section');
             html += row('الفرق: المبيعات − Depot:', rev - dep, 'privacy-hide hide-profit-section');
             if (miss.length) {
                 html += `<div style="margin-top:8px; padding:8px; border:1px dashed #eab308; border-radius:8px; font-size:11.5px; color:#eab308;">⚠️ ${miss.length} سلعة ما عندهاش سعر Depot (ما دخلتش في حساب Depot): ${miss.map(depotEsc).join('، ')}</div>`;
             }
             out.innerHTML = html;
         }
+
+        // ===== حسابات الجيران (زرين في الهيدر) =====
+        let nbCurrent = 0;
+        function nbGet() {
+            let v = getSafeJSON('neighbor_accounts', []);
+            if (!Array.isArray(v)) v = [];
+            for (let i = 0; i < 2; i++) {
+                if (!v[i] || typeof v[i] !== 'object') v[i] = { name: 'جار ' + (i + 1), items: [] };
+                if (!Array.isArray(v[i].items)) v[i].items = [];
+                if (!v[i].name) v[i].name = 'جار ' + (i + 1);
+            }
+            return v.slice(0, 2);
+        }
+        function nbSave(v) {
+            try { localStorage.setItem('neighbor_accounts', JSON.stringify(v)); }
+            catch (e) { alert('تعذر الحفظ (مساحة التخزين ممتلئة؟)'); }
+        }
+        function nbPriceFor(name) {
+            // آخر سعر اخترته لهذه السلعة في حساب هذا الجار، وإلا سعر السلعة الافتراضي
+            let acc = nbGet()[nbCurrent];
+            for (let i = acc.items.length - 1; i >= 0; i--) {
+                if (acc.items[i].name === name) return acc.items[i].price;
+            }
+            return products[name] ? products[name].sell : '';
+        }
+        function nbRefreshBtns() {
+            let v = nbGet();
+            for (let i = 0; i < 2; i++) {
+                let b = document.getElementById('nbBtn' + i);
+                if (!b) continue;
+                b.title = 'حساب ' + v[i].name;
+                b.innerText = v[i].items.length ? `👤${i + 1}•` : `👤${i + 1}`;
+            }
+        }
+        function nbOpen(i) {
+            nbCurrent = i;
+            document.getElementById('nbProductSearch').value = '';
+            document.getElementById('nbQty').value = '1';
+            document.getElementById('nbPrice').value = '';
+            document.getElementById('nbSuggestions').style.display = 'none';
+            nbRender();
+            document.getElementById('nbModal').style.display = 'flex';
+        }
+        function nbClose() {
+            document.getElementById('nbModal').style.display = 'none';
+            nbRefreshBtns();
+        }
+        function nbSaveName(val) {
+            let v = nbGet();
+            v[nbCurrent].name = (val || '').trim() || ('جار ' + (nbCurrent + 1));
+            nbSave(v);
+            nbRender();
+        }
+        function nbRender() {
+            let v = nbGet();
+            let acc = v[nbCurrent];
+            document.getElementById('nbName').value = acc.name;
+            let total = 0;
+            let rows = acc.items.map((it, i) => {
+                let line = (it.qty || 0) * (it.price || 0);
+                total += line;
+                return `<tr>
+                    <td style="text-align:right;"><b>${depotEsc(it.name)}</b></td>
+                    <td><input type="number" class="qty-input" min="1" value="${it.qty}" onchange="nbSetQty(${i}, this.value)"></td>
+                    <td class="privacy-hide"><input type="number" class="qty-input" style="width:70px !important;" value="${it.price}" onchange="nbSetPrice(${i}, this.value)"></td>
+                    <td class="privacy-hide"><b>${depotRound(line)}</b></td>
+                    <td><button class="btn-sm btn-delete" onclick="nbRemove(${i})">X</button></td>
+                </tr>`;
+            }).join('');
+            document.getElementById('nbBody').innerHTML = rows || '<tr><td colspan="5" style="text-align:center; opacity:.6;">الحساب فارغ</td></tr>';
+            document.getElementById('nbTotal').innerText = `${depotRound(total)} د.ج`;
+        }
+        function nbAdd() {
+            let name = document.getElementById('nbProductSearch').value.trim();
+            let qty = parseInt(document.getElementById('nbQty').value);
+            if (!name || !products[name]) return alert('السلعة غير موجودة بالستوك');
+            if (isNaN(qty) || qty <= 0) return alert('كمية غير صالحة');
+            let price = parseFloat(document.getElementById('nbPrice').value);
+            if (isNaN(price)) price = parseFloat(nbPriceFor(name));
+            if (isNaN(price)) price = 0;
+            let v = nbGet();
+            let items = v[nbCurrent].items;
+            let line = items.find(it => it.name === name && it.price === price);
+            if (line) line.qty += qty; else items.push({ name, qty, price });
+            nbSave(v);
+            document.getElementById('nbProductSearch').value = '';
+            document.getElementById('nbQty').value = '1';
+            document.getElementById('nbPrice').value = '';
+            nbRender();
+        }
+        function nbSetQty(i, val) {
+            let q = parseInt(val);
+            if (isNaN(q) || q <= 0) return nbRender();
+            let v = nbGet();
+            if (!v[nbCurrent].items[i]) return;
+            v[nbCurrent].items[i].qty = q;
+            nbSave(v); nbRender();
+        }
+        function nbSetPrice(i, val) {
+            let pr = parseFloat(val);
+            if (isNaN(pr) || pr < 0) return nbRender();
+            let v = nbGet();
+            if (!v[nbCurrent].items[i]) return;
+            v[nbCurrent].items[i].price = pr;
+            nbSave(v); nbRender();
+        }
+        function nbRemove(i) {
+            let v = nbGet();
+            v[nbCurrent].items.splice(i, 1);
+            nbSave(v); nbRender();
+        }
+        function nbClear() {
+            let v = nbGet();
+            if (!v[nbCurrent].items.length) return;
+            if (!confirm(`مسح كل سلع حساب (${v[nbCurrent].name}) نهائياً؟`)) return;
+            v[nbCurrent].items = [];
+            nbSave(v); nbRender();
+        }
+        function nbDone() {
+            let v = nbGet();
+            let acc = v[nbCurrent];
+            if (!acc.items.length) return alert('الحساب فارغ');
+            // نحيي أي سلع قديمة لنفس الجار في الفاتورة (باش ما تتكررش)
+            cart = cart.filter(c => c.nbAcc !== nbCurrent);
+            acc.items.forEach(it => {
+                let p = products[it.name];
+                let price = it.price;
+                let buyPrice = effBuy(p ? p.buy : 0, price);
+                let totalCost = it.qty * buyPrice;
+                let total = it.qty * price;
+                cart.push({ name: it.name, qty: it.qty, price, buyPrice, totalCost, total, profit: total - totalCost, nbAcc: nbCurrent });
+            });
+            document.getElementById('nbModal').style.display = 'none';
+            let posBtn = document.querySelector(".tab-btn[onclick*=\"'posTab'\"]");
+            switchTab('posTab', posBtn);
+            updateCartUI();
+            window.scrollTo(0, 0);
+        }
+        function nbAfterCheckout() {
+            // بعد ما تتسجل الفاتورة، نفرّغ حساب الجار اللي جات منه السلع
+            let accs = new Set(cart.filter(c => c.nbAcc !== undefined).map(c => c.nbAcc));
+            if (!accs.size) return;
+            let v = nbGet();
+            accs.forEach(i => { if (v[i]) v[i].items = []; });
+            nbSave(v);
+            nbRefreshBtns();
+        }
         // ================= END DEPOT =================
 
         depotRenderCart();
         depotRenderHistory();
         depotPricesRender();
+        nbRefreshBtns();
         updateProductViews();
         renderDailyReport();
         renderDebts();
