@@ -683,43 +683,6 @@
     <div id="toolsTab" class="tab-content">
         <div class="grid-container">
             <div class="card">
-                <h3 style="color: #eab308;">📈 حساب الفايدة والأرباح بين تاريخين</h3>
-                <p style="font-size: 12px; color: #aaa; margin-bottom: 10px;">حدد تاريخ البداية وتاريخ النهاية:</p>
-                
-                <div style="display: flex; gap: 8px; margin-bottom: 8px;">
-                    <div style="flex: 1;">
-                        <label style="font-size: 11px; color: #aaa; display: block;">من تاريخ:</label>
-                        <input type="date" id="profitStartDate">
-                    </div>
-                    <div style="flex: 1;">
-                        <label style="font-size: 11px; color: #aaa; display: block;">إلى تاريخ:</label>
-                        <input type="date" id="profitEndDate">
-                    </div>
-                </div>
-                
-                <div style="display: flex; gap: 6px;">
-                    <button class="action-btn" style="background: #eab308; color: #000; flex: 2; margin:0;" onclick="calculateProfitRange()">🔍 حساب أرباح الفترة</button>
-                    <button class="action-btn" style="background: #4b5563; color: #fff; flex: 1; margin:0;" onclick="resetProfitRangeDates()">🔄 Reset</button>
-                </div>
-            </div>
-
-            <div class="card" id="profitRangeResultCard" style="display: none; grid-column: 1 / -1;">
-                <h3 style="color: #eab308;">📊 نتائج الفترة المحددة (<span id="rangeLabel"></span>)</h3>
-                <div class="stat-box privacy-hide"><span>إجمالي المبيعات:</span><span id="rangeRevenue">0 د.ج</span></div>
-                <div class="stat-box hide-profit-section"><span>إجمالي التكلفة:</span><span id="rangeCost">0 د.ج</span></div>
-                <div class="stat-box profit privacy-hide hide-profit-section"><span>صافي الفايدة:</span><span id="rangeProfit">0 د.ج</span></div>
-                <div class="stat-box"><span>إجمالي عدد البونات:</span><span id="rangeBonsCount">0</span></div>
-                
-                <h4 style="color: var(--accent-blue); margin: 12px 0 6px 0; font-size: 13px;">📦 تفصيل السلع المباعة:</h4>
-                <div style="max-height: 250px; overflow-y: auto;">
-                    <table id="rangeItemsTable">
-                        <thead><tr><th>#</th><th>السلعة</th><th>الكمية</th><th class="privacy-hide">الإجمالي</th><th class="hide-profit-section privacy-hide">الفايدة</th></tr></thead>
-                        <tbody></tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div class="card">
                 <h3 style="color: var(--accent-green);">🚚 تسجيل بون بضاعة جديدة</h3>
                 <label for="supplyBonDate" style="font-size:12px; font-weight:bold; color:var(--accent-green);">📅 تاريخ البون</label>
                 <input type="date" id="supplyBonDate">
@@ -886,9 +849,21 @@
             </div>
 
             <div class="card">
-                <h3 style="color: var(--accent-orange);">⚖️ مقارنة يوم: التكلفة / المبيعات / Depot</h3>
-                <label for="depotCmpDate" style="font-size:12px; font-weight:bold; color:var(--accent-orange);">📅 اختر اليوم</label>
-                <input type="date" id="depotCmpDate" onchange="depotCompareCalc()">
+                <h3 style="color: var(--accent-orange);">⚖️ مقارنة: التكلفة / المبيعات / Depot</h3>
+                <div style="display:flex; gap:6px; margin-bottom:8px;">
+                    <button class="btn-sm" id="depotModeDay" style="flex:1; padding:8px;" onclick="depotCmpSetMode('day')">📅 يوم</button>
+                    <button class="btn-sm" id="depotModeRange" style="flex:1; padding:8px;" onclick="depotCmpSetMode('range')">📆 فترة</button>
+                </div>
+                <div style="display:flex; gap:8px;">
+                    <div style="flex:1;">
+                        <label id="depotCmpLabel1" for="depotCmpDate" style="font-size:12px; font-weight:bold; color:var(--accent-orange);">📅 اختر اليوم</label>
+                        <input type="date" id="depotCmpDate" onchange="depotCompareCalc()">
+                    </div>
+                    <div id="depotCmpEndWrap" style="flex:1; display:none;">
+                        <label for="depotCmpEnd" style="font-size:12px; font-weight:bold; color:var(--accent-orange);">إلى تاريخ</label>
+                        <input type="date" id="depotCmpEnd" onchange="depotCompareCalc()">
+                    </div>
+                </div>
                 <div style="display:flex; gap:8px;">
                     <button class="action-btn" style="background: var(--accent-orange); color:#000; flex:2;" onclick="depotCompareCalc()">🔍 احسب</button>
                     <button class="action-btn" style="background: #ef4444; color:#fff; flex:1;" onclick="depotCompareReset()">🗑️ مسح</button>
@@ -1347,100 +1322,6 @@
             document.getElementById('pStock').value = '';
             let sugg = document.getElementById('pNameSuggestions');
             if (sugg) sugg.style.display = 'none';
-        }
-
-        function resetProfitRangeDates() {
-            document.getElementById('profitStartDate').value = '';
-            document.getElementById('profitEndDate').value = '';
-            document.getElementById('profitRangeResultCard').style.display = 'none';
-        }
-
-        function calculateProfitRange() {
-            let start = document.getElementById('profitStartDate').value;
-            let end = document.getElementById('profitEndDate').value;
-
-            if (!start || !end) return alert('يرجى تحديد تاريخ البداية وتاريخ النهاية!');
-            if (start > end) return alert('تاريخ البداية يجب أن يكون قبل النهاية!');
-
-            let totalRev = 0, totalCost = 0, totalBons = 0;
-            let itemsSummary = {};
-
-            for (let i = 0; i < localStorage.length; i++) {
-                let key = localStorage.key(i);
-                if (key && key.startsWith('archived_sales_')) {
-                    let dateStr = key.replace('archived_sales_', '');
-                    if (dateStr >= start && dateStr <= end) {
-                        let sales = getSafeSalesToday(key);
-                        sales.forEach(it => {
-                            let rev = it.total || 0;
-                            let cost = (it.buyPrice || 0) * (it.qty || 0);
-                            totalRev += rev;
-                            totalCost += cost;
-                            if (!itemsSummary[it.name]) {
-                                itemsSummary[it.name] = { qty: 0, revenue: 0, cost: 0 };
-                            }
-                            itemsSummary[it.name].qty += (it.qty || 0);
-                            itemsSummary[it.name].revenue += rev;
-                            itemsSummary[it.name].cost += cost;
-                        });
-                    }
-                }
-                if (key && key.startsWith('archived_bons_')) {
-                    let dateStr = key.replace('archived_bons_', '');
-                    if (dateStr >= start && dateStr <= end) {
-                        let bons = getSafeJSON(key, []);
-                        totalBons += bons.length;
-                    }
-                }
-            }
-
-            if (today >= start && today <= end) {
-                let todaySales = getSafeSalesToday('sales_' + today);
-                let todayBons = getSafeStorageToday('bons_' + today);
-                totalBons += todayBons.length;
-                todaySales.forEach(it => {
-                    let rev = it.total || 0;
-                    let cost = (it.buyPrice || 0) * (it.qty || 0);
-                    totalRev += rev;
-                    totalCost += cost;
-                    if (!itemsSummary[it.name]) {
-                        itemsSummary[it.name] = { qty: 0, revenue: 0, cost: 0 };
-                    }
-                    itemsSummary[it.name].qty += (it.qty || 0);
-                    itemsSummary[it.name].revenue += rev;
-                    itemsSummary[it.name].cost += cost;
-                });
-            }
-
-            let netProfit = totalRev - totalCost;
-
-            document.getElementById('rangeLabel').innerText = `${start} إلى ${end}`;
-            document.getElementById('rangeRevenue').innerText = `${fmtNum(totalRev)} د.ج`;
-            document.getElementById('rangeCost').innerText = `${fmtNum(totalCost)} د.ج`;
-            document.getElementById('rangeProfit').innerText = `${fmtNum(netProfit)} د.ج`;
-            document.getElementById('rangeBonsCount').innerText = totalBons;
-
-            let tbody = document.querySelector('#rangeItemsTable tbody');
-            tbody.innerHTML = '';
-            let idx = 0;
-            for (let name in itemsSummary) {
-                let s = itemsSummary[name];
-                let profit = s.revenue - s.cost;
-                idx++;
-                tbody.innerHTML += `<tr>
-                    <td class="num-col">${idx}</td>
-                    <td><b>${name}</b></td>
-                    <td>${s.qty}</td>
-                    <td class="privacy-hide">${fmtNum(s.revenue)} د.ج</td>
-                    <td class="hide-profit-section privacy-hide" style="color:var(--accent-green); font-weight:bold;">${fmtNum(profit)} د.ج</td>
-                </tr>`;
-            }
-
-            if (idx === 0) {
-                tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#888;">لا توجد مبيعات في هذه الفترة</td></tr>`;
-            }
-
-            document.getElementById('profitRangeResultCard').style.display = 'block';
         }
 
         function saveBundleRule() {
@@ -2914,28 +2795,57 @@
             let priced = all.filter(n => prices[n] !== undefined && !isNaN(parseFloat(prices[n]))).length;
             document.getElementById('depotPriceCount').innerText = `${priced} / ${all.length} سلعة مسعّرة`;
         }
-        function depotDaySales(d) {
-            let list = getSafeSalesToday('archived_sales_' + d);
-            if (d === today) list = list.concat(getSafeSalesToday('sales_' + d));
+        let depotCmpMode = 'day';
+        function depotCmpSetMode(m) {
+            depotCmpMode = m;
+            let isRange = (m === 'range');
+            document.getElementById('depotCmpEndWrap').style.display = isRange ? 'block' : 'none';
+            document.getElementById('depotCmpLabel1').innerText = isRange ? 'من تاريخ' : '📅 اختر اليوم';
+            let on = 'background: var(--accent-orange); color:#000; border:none;';
+            let off = 'background: var(--input-bg); color: var(--text-main);';
+            document.getElementById('depotModeDay').style.cssText = 'flex:1; padding:8px; ' + (isRange ? off : on);
+            document.getElementById('depotModeRange').style.cssText = 'flex:1; padding:8px; ' + (isRange ? on : off);
+            let dEl = document.getElementById('depotCmpDate');
+            if (!isRange && !dEl.value) dEl.value = today;
+            depotCompareCalc();
+        }
+        function depotRangeSales(start, end) {
+            let list = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                let key = localStorage.key(i);
+                if (key && key.startsWith('archived_sales_')) {
+                    let d = key.replace('archived_sales_', '');
+                    if (d >= start && d <= end) list = list.concat(getSafeSalesToday(key));
+                }
+            }
+            if (today >= start && today <= end) list = list.concat(getSafeSalesToday('sales_' + today));
             return list;
         }
         function depotCompareReset() {
-            let dEl = document.getElementById('depotCmpDate');
-            let out = document.getElementById('depotCmpResult');
-            if (dEl) dEl.value = today;
-            if (out) out.innerHTML = '';
+            document.getElementById('depotCmpDate').value = today;
+            document.getElementById('depotCmpEnd').value = '';
+            document.getElementById('depotCmpResult').innerHTML = '';
+            if (depotCmpMode !== 'day') {
+                depotCmpMode = 'day';
+                depotCmpSetMode('day');
+                document.getElementById('depotCmpResult').innerHTML = '';
+            }
         }
         function depotCompareCalc() {
             let out = document.getElementById('depotCmpResult');
             let dEl = document.getElementById('depotCmpDate');
+            let eEl = document.getElementById('depotCmpEnd');
             if (!out || !dEl) return;
-            if (!dEl.value) dEl.value = today;
-            let d = dEl.value;
-            let sales = depotDaySales(d);
-            if (sales.length === 0) {
-                out.innerHTML = `<div style="text-align:center; opacity:.7; padding:10px; font-size:12px;">لا توجد مبيعات في يوم ${d}</div>`;
-                return;
-            }
+            let isRange = (depotCmpMode === 'range');
+            if (!isRange && !dEl.value) dEl.value = today;
+            let start = dEl.value;
+            let end = isRange ? eEl.value : dEl.value;
+            let hint = msg => { out.innerHTML = `<div style="text-align:center; opacity:.7; padding:10px; font-size:12px;">${msg}</div>`; };
+            if (!start || !end) return hint('حدد تاريخ البداية وتاريخ النهاية');
+            if (start > end) return hint('⚠️ تاريخ البداية لازم يكون قبل النهاية');
+            let label = isRange ? `${start} ← ${end}` : start;
+            let sales = depotRangeSales(start, end);
+            if (sales.length === 0) return hint(`لا توجد مبيعات في ${isRange ? 'الفترة' : 'يوم'} ${label}`);
             let prices = depotPricesGet();
             let rev = 0, cost = 0, dep = 0;
             let missing = {};
@@ -2947,8 +2857,8 @@
                 if (isNaN(dp)) missing[it.name] = true; else dep += dp * qty;
             });
             let miss = Object.keys(missing);
-            let row = (label, val, extra, color) => `<div class="stat-box ${extra || ''}"><span>${label}</span><span${color ? ` style="color:${color};"` : ''}>${fmtNum(depotRound(val))} د.ج</span></div>`;
-            let html = `<div style="font-size:12px; color:#aaa; margin-bottom:4px;">📅 ${d}</div>`;
+            let row = (lbl, val, extra, color) => `<div class="stat-box ${extra || ''}"><span>${lbl}</span><span${color ? ` style="color:${color};"` : ''}>${fmtNum(depotRound(val))} د.ج</span></div>`;
+            let html = `<div style="font-size:12px; color:#aaa; margin-bottom:4px;">📅 ${label}</div>`;
             html += row('إجمالي التكلفة (الشراء):', cost, 'hide-profit-section');
             html += row('إجمالي المبيعات:', rev, 'privacy-hide');
             html += row('إجمالي سعر Depot:', dep, 'hide-profit-section', 'var(--accent-orange)');
@@ -2961,158 +2871,12 @@
             }
             out.innerHTML = html;
         }
-
-        // ===== حسابات الجيران (زرين في الهيدر) =====
-        let nbCurrent = 0;
-        function nbGet() {
-            let v = getSafeJSON('neighbor_accounts', []);
-            if (!Array.isArray(v)) v = [];
-            for (let i = 0; i < 2; i++) {
-                if (!v[i] || typeof v[i] !== 'object') v[i] = { name: 'جار ' + (i + 1), items: [] };
-                if (!Array.isArray(v[i].items)) v[i].items = [];
-                if (!v[i].name) v[i].name = 'جار ' + (i + 1);
-            }
-            return v.slice(0, 2);
-        }
-        function nbSave(v) {
-            try { localStorage.setItem('neighbor_accounts', JSON.stringify(v)); }
-            catch (e) { alert('تعذر الحفظ (مساحة التخزين ممتلئة؟)'); }
-        }
-        function nbPriceFor(name) {
-            // آخر سعر اخترته لهذه السلعة في حساب هذا الجار، وإلا سعر السلعة الافتراضي
-            let acc = nbGet()[nbCurrent];
-            for (let i = acc.items.length - 1; i >= 0; i--) {
-                if (acc.items[i].name === name) return acc.items[i].price;
-            }
-            return products[name] ? products[name].sell : '';
-        }
-        function nbRefreshBtns() {
-            let v = nbGet();
-            for (let i = 0; i < 2; i++) {
-                let b = document.getElementById('nbBtn' + i);
-                if (!b) continue;
-                b.title = 'حساب ' + v[i].name;
-                b.innerText = v[i].items.length ? `👤${i + 1}•` : `👤${i + 1}`;
-            }
-        }
-        function nbOpen(i) {
-            nbCurrent = i;
-            document.getElementById('nbProductSearch').value = '';
-            document.getElementById('nbQty').value = '1';
-            document.getElementById('nbPrice').value = '';
-            document.getElementById('nbSuggestions').style.display = 'none';
-            nbRender();
-            document.getElementById('nbModal').style.display = 'flex';
-        }
-        function nbClose() {
-            document.getElementById('nbModal').style.display = 'none';
-            nbRefreshBtns();
-        }
-        function nbSaveName(val) {
-            let v = nbGet();
-            v[nbCurrent].name = (val || '').trim() || ('جار ' + (nbCurrent + 1));
-            nbSave(v);
-            nbRender();
-        }
-        function nbRender() {
-            let v = nbGet();
-            let acc = v[nbCurrent];
-            document.getElementById('nbName').value = acc.name;
-            let total = 0;
-            let rows = acc.items.map((it, i) => {
-                let line = (it.qty || 0) * (it.price || 0);
-                total += line;
-                return `<tr>
-                    <td style="text-align:right;"><b>${depotEsc(it.name)}</b></td>
-                    <td><input type="number" class="qty-input" min="1" value="${it.qty}" onchange="nbSetQty(${i}, this.value)"></td>
-                    <td class="privacy-hide"><input type="number" class="qty-input" style="width:70px !important;" value="${it.price}" onchange="nbSetPrice(${i}, this.value)"></td>
-                    <td class="privacy-hide"><b>${depotRound(line)}</b></td>
-                    <td><button class="btn-sm btn-delete" onclick="nbRemove(${i})">X</button></td>
-                </tr>`;
-            }).join('');
-            document.getElementById('nbBody').innerHTML = rows || '<tr><td colspan="5" style="text-align:center; opacity:.6;">الحساب فارغ</td></tr>';
-            document.getElementById('nbTotal').innerText = `${depotRound(total)} د.ج`;
-        }
-        function nbAdd() {
-            let name = document.getElementById('nbProductSearch').value.trim();
-            let qty = parseInt(document.getElementById('nbQty').value);
-            if (!name || !products[name]) return alert('السلعة غير موجودة بالستوك');
-            if (isNaN(qty) || qty <= 0) return alert('كمية غير صالحة');
-            let price = parseFloat(document.getElementById('nbPrice').value);
-            if (isNaN(price)) price = parseFloat(nbPriceFor(name));
-            if (isNaN(price)) price = 0;
-            let v = nbGet();
-            let items = v[nbCurrent].items;
-            let line = items.find(it => it.name === name && it.price === price);
-            if (line) line.qty += qty; else items.push({ name, qty, price });
-            nbSave(v);
-            document.getElementById('nbProductSearch').value = '';
-            document.getElementById('nbQty').value = '1';
-            document.getElementById('nbPrice').value = '';
-            nbRender();
-        }
-        function nbSetQty(i, val) {
-            let q = parseInt(val);
-            if (isNaN(q) || q <= 0) return nbRender();
-            let v = nbGet();
-            if (!v[nbCurrent].items[i]) return;
-            v[nbCurrent].items[i].qty = q;
-            nbSave(v); nbRender();
-        }
-        function nbSetPrice(i, val) {
-            let pr = parseFloat(val);
-            if (isNaN(pr) || pr < 0) return nbRender();
-            let v = nbGet();
-            if (!v[nbCurrent].items[i]) return;
-            v[nbCurrent].items[i].price = pr;
-            nbSave(v); nbRender();
-        }
-        function nbRemove(i) {
-            let v = nbGet();
-            v[nbCurrent].items.splice(i, 1);
-            nbSave(v); nbRender();
-        }
-        function nbClear() {
-            let v = nbGet();
-            if (!v[nbCurrent].items.length) return;
-            if (!confirm(`مسح كل سلع حساب (${v[nbCurrent].name}) نهائياً؟`)) return;
-            v[nbCurrent].items = [];
-            nbSave(v); nbRender();
-        }
-        function nbDone() {
-            let v = nbGet();
-            let acc = v[nbCurrent];
-            if (!acc.items.length) return alert('الحساب فارغ');
-            // نحيي أي سلع قديمة لنفس الجار في الفاتورة (باش ما تتكررش)
-            cart = cart.filter(c => c.nbAcc !== nbCurrent);
-            acc.items.forEach(it => {
-                let p = products[it.name];
-                let price = it.price;
-                let buyPrice = effBuy(p ? p.buy : 0, price);
-                let totalCost = it.qty * buyPrice;
-                let total = it.qty * price;
-                cart.push({ name: it.name, qty: it.qty, price, buyPrice, totalCost, total, profit: total - totalCost, nbAcc: nbCurrent });
-            });
-            document.getElementById('nbModal').style.display = 'none';
-            let posBtn = document.querySelector(".tab-btn[onclick*=\"'posTab'\"]");
-            switchTab('posTab', posBtn);
-            updateCartUI();
-            window.scrollTo(0, 0);
-        }
-        function nbAfterCheckout() {
-            // بعد ما تتسجل الفاتورة، نفرّغ حساب الجار اللي جات منه السلع
-            let accs = new Set(cart.filter(c => c.nbAcc !== undefined).map(c => c.nbAcc));
-            if (!accs.size) return;
-            let v = nbGet();
-            accs.forEach(i => { if (v[i]) v[i].items = []; });
-            nbSave(v);
-            nbRefreshBtns();
-        }
         // ================= END DEPOT =================
 
         depotRenderCart();
         depotRenderHistory();
         depotPricesRender();
+        depotCmpSetMode('day');
         nbRefreshBtns();
         updateProductViews();
         renderDailyReport();
