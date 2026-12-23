@@ -564,6 +564,7 @@
                 <div class="stat-box profit privacy-hide hide-profit-section"><span>إجمالي الفايدة:</span><span id="cartTotalProfit">0 د.ج</span></div>
 
                 <button class="action-btn" style="background:var(--accent-green); color:#000; margin-top: 10px;" onclick="checkout()">حفظ الـ Bon والتفريغ (مع الخصم التلقائي من الستوك)</button>
+                <button class="action-btn" style="background:var(--input-bg); color:var(--text-main); border:1px solid var(--border-color); margin-top:6px; font-size:12.5px;" onclick="checkoutNoStock()">📋 حفظ بدون خصم من الستوك</button>
             </div>
 
             <div class="card">
@@ -948,6 +949,7 @@
         function buildSalesSummaryTable(salesArray) {
             let activeBundles = getSafeJSON('bundles', []);
             let summary = {};
+            let order = [];
             let totalRevenue = 0, totalCost = 0;
 
             salesArray.forEach(item => {
@@ -963,13 +965,13 @@
                     if (matched) name = matched.bundleName;
                 }
 
-                if (!summary[name]) summary[name] = { name, qty: 0, totalSell: 0, totalCost: 0 };
+                if (!summary[name]) { summary[name] = { name, qty: 0, totalSell: 0, totalCost: 0 }; order.push(name); }
                 summary[name].qty += (item.qty || 0);
                 summary[name].totalSell += lineTotal;
                 summary[name].totalCost += lineCost;
             });
 
-            let sorted = Object.values(summary).sort((a, b) => b.qty - a.qty);
+            let sorted = order.map(n => summary[n]);
 
             let html = '';
             sorted.forEach((s, idx) => {
@@ -1266,7 +1268,7 @@
 
             if (tabId === 'historyTab') loadHistoryDaysList();
             if (tabId === 'debtTab') renderDebts();
-            if (tabId === 'toolsTab') { depotRenderCart(); depotRenderHistory(); depotPricesRender(); depotCompareCalc(); }
+            if (tabId === 'toolsTab') { depotRenderCart(); depotRenderHistory(); depotPricesRender(); }
             if (tabId === 'checkListTab') renderCheckListUI();
             if (tabId === 'toolsTab') {
                 renderSupplyBonsList();
@@ -1762,6 +1764,20 @@
             updateCartUI();
         }
 
+        function updateCartPrice(index, newPrice) {
+            let price = parseFloat(newPrice);
+            let item = cart[index];
+            if (!item) return;
+            if (isNaN(price) || price < 0) return updateCartUI();
+            item.price = price;
+            let p = products[item.name];
+            if (p) item.buyPrice = effBuy(p.buy, price);
+            item.totalCost = item.qty * item.buyPrice;
+            item.total = item.qty * price;
+            item.profit = item.total - item.totalCost;
+            updateCartUI();
+        }
+
         function updateCartUI() {
             let tbody = document.querySelector('#cartTable tbody');
             if (!tbody) return;
@@ -1776,7 +1792,7 @@
                     <td><b>${item.name}</b></td>
                     <td><input type="number" class="qty-input" value="${item.qty}" min="1" onchange="updateCartQty(${index}, this.value)"></td>
                     <td class="hide-profit-section">${item.totalCost}</td>
-                    <td class="privacy-hide">${item.price}</td>
+                    <td class="privacy-hide"><input type="number" inputmode="decimal" class="qty-input" style="width:68px !important;" value="${item.price}" min="0" onchange="updateCartPrice(${index}, this.value)"></td>
                     <td class="privacy-hide"><b>${item.total}</b></td>
                     <td class="hide-profit-section privacy-hide" style="color:var(--accent-green); font-weight:bold;">${item.profit}</td>
                     <td><button class="btn-sm btn-delete" onclick="cart.splice(${index},1);updateCartUI();">X</button></td>
@@ -1814,6 +1830,14 @@
             updateCartUI();
             updateProductViews();
             renderDailyReport();
+        }
+
+        function checkoutNoStock() {
+            if (cart.length === 0) return alert('الفاتورة فارغة!');
+            cart.forEach(it => { it.noStock = true; });
+            let orig = window.deductStockWithUnboxing;
+            window.deductStockWithUnboxing = function () {};
+            try { checkout(); } finally { window.deductStockWithUnboxing = orig; }
         }
 
         function deleteTodayBon(bonIndex) {
@@ -2831,9 +2855,7 @@
             let off = 'background: var(--input-bg); color: var(--text-main);';
             document.getElementById('depotModeDay').style.cssText = 'flex:1; padding:8px; ' + (isRange ? off : on);
             document.getElementById('depotModeRange').style.cssText = 'flex:1; padding:8px; ' + (isRange ? on : off);
-            let dEl = document.getElementById('depotCmpDate');
-            if (!isRange && !dEl.value) dEl.value = today;
-            depotCompareCalc();
+            document.getElementById('depotCmpResult').innerHTML = '';
         }
         function depotRangeSales(start, end) {
             let list = [];
@@ -2848,14 +2870,9 @@
             return list;
         }
         function depotCompareReset() {
-            document.getElementById('depotCmpDate').value = today;
+            document.getElementById('depotCmpDate').value = '';
             document.getElementById('depotCmpEnd').value = '';
-            document.getElementById('depotCmpResult').innerHTML = '';
-            if (depotCmpMode !== 'day') {
-                depotCmpMode = 'day';
-                depotCmpSetMode('day');
-                document.getElementById('depotCmpResult').innerHTML = '';
-            }
+            depotCmpSetMode('day');
         }
         function depotCompareCalc() {
             let out = document.getElementById('depotCmpResult');
@@ -2863,11 +2880,10 @@
             let eEl = document.getElementById('depotCmpEnd');
             if (!out || !dEl) return;
             let isRange = (depotCmpMode === 'range');
-            if (!isRange && !dEl.value) dEl.value = today;
             let start = dEl.value;
             let end = isRange ? eEl.value : dEl.value;
             let hint = msg => { out.innerHTML = `<div style="text-align:center; opacity:.7; padding:10px; font-size:12px;">${msg}</div>`; };
-            if (!start || !end) return hint('حدد تاريخ البداية وتاريخ النهاية');
+            if (!start || !end) return hint(isRange ? 'حدد تاريخ البداية وتاريخ النهاية' : 'اختر اليوم');
             if (start > end) return hint('⚠️ تاريخ البداية لازم يكون قبل النهاية');
             let label = isRange ? `${start} ← ${end}` : start;
             let sales = depotRangeSales(start, end);
@@ -3050,6 +3066,7 @@
         depotRenderHistory();
         depotPricesRender();
         depotCmpSetMode('day');
+        document.getElementById('depotCmpDate').value = today;
         nbRefreshBtns();
         updateProductViews();
         renderDailyReport();
